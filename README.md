@@ -28,8 +28,23 @@ to `.env` in the repository root.
 
 ## Files
 
-- `data/raw/`: ESCO skills and job postings CSVs.
-- `notebooks/`: assignment notebooks.
-- `ontologies/skills-and-occupations.rdf`: original RDF/OWL schema.
-- `src/skills_and_occupations/`: pipeline code.
-- `data/processed/` and `outputs/`: generated files, ignored by Git.
+```text
+skills-and-occupations/
+|-- data/
+|   |-- raw/
+|   |   |-- job_posts.csv
+|   |   `-- skills_en.csv
+|   `-- processed/                  # Generated data (ignored)
+|-- notebooks/
+|   `-- 01_populate_esco_skills.ipynb
+|-- ontologies/
+|   `-- skills-and-occupations.rdf  # Original RDF/OWL schema
+|-- src/
+|   `-- skills_and_occupations/     # Pipeline code
+|-- outputs/                       # Generated outputs (ignored)
+|-- .env.example
+|-- .python-version
+|-- pyproject.toml
+|-- uv.lock
+`-- README.md
+```
