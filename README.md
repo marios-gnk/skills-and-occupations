@@ -18,7 +18,10 @@ uv sync --locked
 Copy `.env.example` to `.env` and keep `DATA_DIR=data` to use the included CSVs.
 Python 3.13 is selected by `.python-version`.
 
-## Run the notebook
+## Task 1
+
+Populate the ontology's `Skill` class from ESCO. Launch JupyterLab from the
+repository root:
 
 ```bash
 uv run --locked jupyter lab
