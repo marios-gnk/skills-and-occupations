@@ -72,3 +72,13 @@ skills-and-occupations/
 |-- uv.lock
 `-- README.md
 ```
+
+## AI Use Declaration
+
+For Task 1, I used OpenAI Codex to review the notebook and assignment requirements,
+identify next steps, and help implement alternative-label preprocessing, RDF
+population, validation, and export to a separate file while preserving the original
+ontology. Codex also checked the code by executing the notebook cells sequentially,
+added explanatory comments, and helped document setup and results in this README.
+Through follow-up questions, I discussed list unpacking, missing-value handling,
+assertions, and file overwrite behavior to understand the implementation.
