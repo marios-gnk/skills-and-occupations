@@ -1,84 +1,60 @@
 # Skills and occupations
 
-Assignment 3 for Knowledge Graphs with Large Language Models, MSc in AI and
-Data Science (2026–2027). Builds a skills knowledge graph from ESCO and job
-postings, then evaluates an LLM judge for skill extraction.
-
-Task 1 (ESCO skill population) is implemented. Tasks 2 and 3 are not yet
-implemented.
+Assignment 3 — Knowledge Graphs with Large Language Models, MSc in AI and
+Data Science (2026–2027). Builds a skills knowledge graph from ESCO and job posts.
 
 ## Setup
 
-Install [uv](https://docs.astral.sh/uv/), clone the repository, and run from its root:
+Install [uv](https://docs.astral.sh/uv/) and run from the repository root:
 
 ```bash
 uv sync --locked
-```
-
-Copy `.env.example` to `.env` and keep `DATA_DIR=data` to use the included CSVs.
-Python 3.13 is selected by `.python-version`.
-
-## Task 1
-
-Populate the ontology's `Skill` class from ESCO. Launch JupyterLab from the
-repository root:
-
-```bash
+cp .env.example .env
 uv run --locked jupyter lab
 ```
 
-Open `notebooks/01_populate_esco_skills.ipynb` and run all cells using the
-project's `.venv` kernel. In VS Code, select the `.venv` Python environment.
-Keep the working directory inside the repository; data paths resolve relative
-to `.env` in the repository root.
+Keep `DATA_DIR=data` in `.env`; add `OPENAI_API_KEY` for Task 2 (or use its
+interactive prompt). Use the Python 3.13 `.venv` kernel and run notebook cells
+in order. Task 1 runs locally; extraction calls the paid OpenAI API.
+Do not submit API keys.
 
-Task 1 runs locally using the included ESCO CSV and ontology; no API keys are
-required. Running all notebook cells creates
-`outputs/skills-and-occupations-esco.rdf`, an RDF/XML copy of the ontology
-populated with ESCO skill instances. The original
-`ontologies/skills-and-occupations.rdf` is never overwritten. The notebook
-creates `outputs/` automatically and validates the generated graph before
-checking that the saved file reloads correctly.
+## Task 1 — ESCO population (complete)
 
-With the included CSV and ontology, the output contains 13,939 skill instances
-and 128,310 triples, including the original schema. Each skill keeps its ESCO
-IRI and receives the local `Skill` type, English preferred and alternative
-labels as `rdfs:label`, and descriptions and available definitions as
-`rdfs:comment`.
+Run [01_populate_esco_skills.ipynb](notebooks/01_populate_esco_skills.ipynb).
+Each skill retains its ESCO IRI and receives the local `Skill` type, English
+preferred/alternative labels as `rdfs:label`, and descriptions/available
+definitions as `rdfs:comment`.
 
-For a clean reproducibility check, restart the notebook kernel and run all
-cells in order. Rerunning the export replaces the generated RDF file. Outputs
-are ignored by Git and are recreated by the notebook.
+The result contains **13,939 skills and 128,310 triples**, including the schema.
+The notebook validates the graph and its RDF/XML reload, then saves to
+`outputs/skills-and-occupations-esco.rdf`, preserving the original ontology.
+Reruns replace the generated output.
 
-## Files
+## Task 2 — Job-post population (in progress)
 
-```text
-skills-and-occupations/
-|-- data/
-|   |-- raw/
-|   |   |-- job_posts.csv
-|   |   `-- skills_en.csv
-|   `-- processed/                  # Generated data (ignored)
-|-- notebooks/
-|   `-- 01_populate_esco_skills.ipynb
-|-- ontologies/
-|   `-- skills-and-occupations.rdf  # Original RDF/OWL schema
-|-- src/
-|   `-- skills_and_occupations/     # Pipeline code
-|-- outputs/                       # Generated outputs (ignored)
-|-- .env.example
-|-- .python-version
-|-- pyproject.toml
-|-- uv.lock
-`-- README.md
-```
+Use [02_populate_skills_from_job_posts.ipynb](notebooks/02_populate_skills_from_job_posts.ipynb).
+Preprocessing removes trailing website boilerplate, checks for blank/missing
+posts, and removes duplicates. We sample **100 cleaned posts** with seed **42**.
 
-## AI Use Declaration
+We adopt the [ESCO/EQF skill definition](https://esco.ec.europa.eu/en/about-esco/faq):
+the ability to apply knowledge and use know-how to complete tasks and solve
+problems. Our scope includes job-relevant knowledge, consistent with the
+[ESCO skills pillar](https://esco.ec.europa.eu/en/classification/skill).
+We include technical, cognitive, interpersonal, and language abilities, plus
+tools presented as applicant capabilities. We exclude qualifications,
+experience durations, job metadata, vague personality traits, and incidental
+mentions. Skills require textual evidence; occupation-based inference is excluded.
 
-For Task 1, I used OpenAI Codex to review the notebook and assignment requirements,
-identify next steps, and help implement alternative-label preprocessing, RDF
-population, validation, and export to a separate file while preserving the original
-ontology. Codex also checked the code by executing the notebook cells sequentially,
-added explanatory comments, and helped document setup and results in this README.
-Through follow-up questions, I discussed list unpacking, missing-value handling,
-assertions, and file overwrite behavior to understand the implementation.
+`GPTSkillExtractor` uses `gpt-4o` at temperature 0, preserves source wording,
+and returns raw JSON text containing a `skills` array. Batch extraction,
+response validation, entity incorporation, and accuracy evaluation are pending.
+
+## Task 3 — Evaluation (pending)
+
+Human labels and an LLM judge will use Task 2's skill criteria.
+
+## AI use declaration
+
+I used OpenAI Codex to assist with Task 1 implementation and validation,
+Task 2's skill definition and extraction prompt, explanatory discussions,
+and documentation.
