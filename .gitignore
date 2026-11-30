@@ -14,7 +14,9 @@ assignment3_Giannakopoulos/
 
 # Generated data and pipeline outputs
 data/processed/
-outputs/
+outputs/*
+!outputs/job-post-extracted-skills.jsonl
+!outputs/skills-and-occupations-esco.rdf
 
 # Local credentials
 .env
