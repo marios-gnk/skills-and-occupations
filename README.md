@@ -16,10 +16,10 @@ uv run --locked jupyter lab
 
 Create `.env` only if it does not already exist. Keep `DATA_DIR=data`; notebook 02
 reads `OPENAI_API_KEY` from the environment or requests it interactively.
-Select the Python 3.13 project `.venv` kernel and run notebooks **01 → 02 → 03**,
+Select the Python 3.13 project `.venv` kernel and run notebooks **01 → 02 → 03 → 04**,
 with cells in order. The repository includes the source CSVs and ontology.
 No GPU is required. Internet is needed for dependency/model downloads and
-notebook 02's paid OpenAI calls.
+notebooks 02 and 04's paid OpenAI calls (04 reuses saved annotations).
 
 Generated files go to `outputs/` and are ignored by Git. Reruns replace them.
 
@@ -80,14 +80,24 @@ Notebook 03 preserves the original graph and writes:
   candidate labels/scores, thresholds, and decision methods.
 - `job-post-new-skills.json`: decisions that created new skill entities.
 
-## Task 3 — Evaluation (pending)
+## Task 3 — Evaluation
 
-An LLM judge will assess extraction precision. At least **50 extracted terms**
-will be labelled manually as correct/incorrect under Task 2's criteria, and
-judge–human agreement will be reported. The labelled dataset is a deliverable.
+[Notebook 04](notebooks/04_llm_evaluator.ipynb) samples **50 of 372 extracted
+term occurrences without replacement (seed 42)**. The author labels each term
+under Task 2's criteria (1 = skill or job-relevant knowledge, 0 = excluded),
+with AI assistance on borderline cases. Labels are saved in
+`human_annotations.csv`. **GPT-4o, temperature 0**, judges the same terms in one
+request using the rubric, without human labels or source posts. Combined labels
+are saved in `human_and_llm_annotations.csv`; existing files are loaded to avoid
+repeating annotation or paid calls.
+
+Descriptive statistics and side-by-side bar plots show **43/50 (86%) human
+positive labels** versus **41/50 (82%) LLM positive labels**. Both label 39 terms
+positive and 5 negative; 6 judgments differ. Observed agreement is **88%**;
+chance-expected agreement from the marginal proportions is **73.04%**.
+**Cohen’s κ = (0.88 − 0.7304) / (1 − 0.7304) = 0.555**.
 
 ## AI use declaration
 
 OpenAI Codex assisted with pipeline implementation, validation, design discussions,
-and documentation. Human labelling and critical review remain the author's
-responsibility.
+and documentation.

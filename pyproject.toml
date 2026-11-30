@@ -16,6 +16,7 @@ dependencies = [
     "python-dotenv>=1.0,<2",
     "rdflib>=7.6.0",
     "sentence-transformers>=3,<6",
+    "matplotlib>=3.10,<4",
 ]
 
 [build-system]
