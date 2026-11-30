@@ -42,7 +42,7 @@ class HandoffTests(unittest.TestCase):
         self.skills = [{'uri': f'urn:{i}', 'labels': [str(i)], 'definitions': ['A capability.']} for i in range(5)]
 
     def test_shared_inputs_work_from_local_clone_without_download(self):
-        local_inputs = ROOT / 'outputs'
+        local_inputs = ROOT / 'examples' / 'incorporation_inputs'
         target = self.folder / 'inputs'
         self.ns['prepare_inputs'](target, local_inputs)
         self.ns['urlretrieve'].assert_not_called()

@@ -53,7 +53,7 @@ no post text. Reruns replace the file and repeat the paid extraction calls;
 there is no resume mechanism. If a run fails, the file contains only the
 completed posts; rerun extraction successfully before using those results.
 The repository already bundles a completed 20-post export and the ESCO RDF in
-`outputs/`, so reviewers can skip extraction entirely.
+`examples/incorporation_inputs/`, so reviewers can skip extraction entirely.
 
 ### Incorporation in Google Colab
 
@@ -73,10 +73,12 @@ Runtime storage is temporary; download results before disconnecting.
 
 The default `INPUT_BASE_URL` points to this repository's `main` branch. For a
 fork or different branch, change that URL in the setup cell. The notebook and
-`outputs/` must be committed and pushed before someone
-can download the bundled inputs from GitHub. For fresh extraction results,
-commit and push the updated input files in `outputs/`. Only these two shared
-inputs are included in Git; other generated outputs remain ignored.
+`examples/incorporation_inputs/` must be committed and pushed before someone
+can download the bundled inputs from GitHub. This folder is a fixed demonstration
+snapshot. Running notebooks 01 and 02 writes only to ignored `outputs/` and does
+not change the snapshot. To publish new demonstration inputs, deliberately copy
+the two generated files from `outputs/` to `examples/incorporation_inputs/`,
+then commit and push the updated snapshot. All generated `outputs/` files are ignored.
 
 The Colab notebook installs its dependencies and Ollama, downloads
 `qwen2.5:7b`, and verifies GPU-backed inference. It requires no local repository
