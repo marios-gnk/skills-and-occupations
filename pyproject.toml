@@ -15,6 +15,7 @@ dependencies = [
     "numpy>=2,<3",
     "python-dotenv>=1.0,<2",
     "rdflib>=7.6.0",
+    "sentence-transformers>=3,<6",
 ]
 
 [build-system]

@@ -1,9 +1,11 @@
-"""Test notebook logic without OpenAI requests, Ollama, or Colab."""
+"""Test notebook logic offline without API calls or embedding-model downloads."""
 import ast
 import json
+import re
+import unicodedata
+from uuid import NAMESPACE_URL, uuid5
 from pathlib import Path
 import tempfile
-import shutil
 import unittest
 from unittest.mock import Mock
 from IPython.core.inputtransformer2 import TransformerManager
@@ -33,41 +35,13 @@ class HandoffTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.folder = Path(self.temp.name)
-        self.ns = {'np': np, 'json': json, 'Path': Path, 'requests': Mock(),
-                   'MODEL': 'qwen2.5:7b', 'OLLAMA_URL': 'http://127.0.0.1:11434',
-                   'SYNONYM_RULE': 'Require equivalent capability.',
-                   'INPUT_BASE_URL': 'https://example.test/inputs', 'shutil': shutil, 'urlretrieve': Mock()}
+        self.ns = {'np': np, 'json': json, 'Path': Path,
+                   're': re, 'unicodedata': unicodedata, 'uuid5': uuid5, 'NAMESPACE_URL': NAMESPACE_URL,
+                   'KG': Namespace('urn:kg:'), 'EMBEDDING_MODEL': 'test-encoder',
+                   'Graph': Graph, 'URIRef': URIRef, 'RDF': RDF, 'RDFS': RDFS, 'Literal': Literal}
         self.notebook = load_functions('03_incorporate_job_post_skills.ipynb', self.ns)
-        load_functions('02_populate_skills_from_job_posts.ipynb', self.ns)
+        load_functions('02_extract_job_post_skills.ipynb', self.ns)
         self.skills = [{'uri': f'urn:{i}', 'labels': [str(i)], 'definitions': ['A capability.']} for i in range(5)]
-
-    def test_shared_inputs_work_from_local_clone_without_download(self):
-        local_inputs = ROOT / 'examples' / 'incorporation_inputs'
-        target = self.folder / 'inputs'
-        self.ns['prepare_inputs'](target, local_inputs)
-        self.ns['urlretrieve'].assert_not_called()
-        for name in ('job-post-extracted-skills.jsonl', 'skills-and-occupations-esco.rdf'):
-            source = local_inputs / name
-            self.assertEqual((target / source.name).read_bytes(), source.read_bytes())
-        records = [json.loads(line) for line in (target / 'job-post-extracted-skills.jsonl').read_text().splitlines()]
-        self.assertEqual(len(records), 20)
-        self.assertTrue(all(set(record) == {'post_id', 'skills'} for record in records))
-        graph = Graph().parse(target / 'skills-and-occupations-esco.rdf', format='xml')
-        self.assertGreater(len(graph), 0)
-
-    def test_remote_download_and_actionable_failure(self):
-        def download(url, destination):
-            Path(destination).write_text('downloaded')
-        self.ns['urlretrieve'].side_effect = download
-        target = self.folder / 'download'
-        self.ns['prepare_inputs'](target)
-        self.assertEqual(self.ns['urlretrieve'].call_count, 2)
-        self.assertTrue((target / 'job-post-extracted-skills.jsonl').is_file())
-        self.assertFalse(list(target.glob('*.part')))
-        self.ns['urlretrieve'].side_effect = OSError('404')
-        with self.assertRaisesRegex(RuntimeError, 'committed and pushed'):
-            self.ns['prepare_inputs'](self.folder / 'failed')
-        self.assertFalse(list((self.folder / 'failed').glob('*')))
 
     def test_export_and_load_preserve_ids_terms_and_empty_posts(self):
         posts = pd.DataFrame({'cleaned_text': ['one', 'two']}, index=[12, 31])
@@ -88,23 +62,6 @@ class HandoffTests(unittest.TestCase):
             target.write_text(invalid)
             with self.assertRaises(ValueError): self.ns['load_extractions'](target)
 
-    def test_first_match_follows_candidate_ranking_not_response_order_and_stops(self):
-        def judge(term, batch):
-            return {s['uri']: {'verdict': 'equivalent', 'reason': 'Same meaning.'} for s in reversed(batch)}
-        self.ns['judge_batch'] = Mock(side_effect=judge)
-        match = self.ns['find_first_match']('term', self.skills, 2)
-        self.assertEqual(match['skill_uri'], 'urn:0')
-        self.ns['judge_batch'].assert_called_once()
-
-    def test_uncertain_is_skipped_and_unmatched_scans_only_candidate_list(self):
-        def judge(term, batch):
-            return {s['uri']: {'verdict': 'uncertain', 'reason': 'Ambiguous.'} for s in batch}
-        self.ns['judge_batch'] = Mock(side_effect=judge)
-        match = self.ns['find_first_match']('term', self.skills, 2)
-        self.assertEqual(match['status'], 'distinct_candidate')
-        self.assertEqual(match['uncertain_comparisons'], 5)
-        self.assertEqual(self.ns['judge_batch'].call_count, 3)
-
     def test_retrieval_ranks_distinct_skills_by_best_chunk_and_limits_top_k(self):
         encoder = Mock()
         encoder.encode.return_value = np.array([[1., 0.]], dtype=np.float32)
@@ -113,7 +70,7 @@ class HandoffTests(unittest.TestCase):
         candidates = self.ns['retrieve_candidates']('term', self.skills, encoder, embeddings, owners, 2)
         self.assertEqual([c['uri'] for c in candidates], ['urn:1', 'urn:2'])
         self.assertAlmostEqual(candidates[0]['similarity'], .95, places=5)
-        # Similarity never supplies a synonym verdict.
+        # Retrieval returns scores; threshold decisions happen separately.
         self.assertTrue(all('verdict' not in candidate for candidate in candidates))
         self.assertEqual(len(self.ns['retrieve_candidates']('term', self.skills, encoder, embeddings, owners, 50)), 3)
 
@@ -125,67 +82,74 @@ class HandoffTests(unittest.TestCase):
         embeddings, owners = self.ns['build_embedding_index'](skills, encoder)
         texts = encoder.encode.call_args.args[0]
         self.assertEqual(texts[0], 'skill label')
-        self.assertTrue(any('final-evidence' in text for text in texts))
+        self.assertTrue(any('final evidence' in text for text in texts))
         self.assertTrue(all(owner == 0 for owner in owners))
         self.assertEqual(len(embeddings), len(texts))
 
-    def test_synonym_wrapper_sends_only_retrieved_candidates_to_qwen(self):
-        candidates = [{**self.skills[3], 'similarity': .9}, {**self.skills[1], 'similarity': .8}]
-        self.ns.update(esco_skills=self.skills, encoder=Mock(), esco_embeddings=Mock(),
-                       embedding_owners=Mock(), TOP_K=2, BATCH_SIZE=20)
-        self.ns['retrieve_candidates'] = Mock(return_value=candidates)
-        self.ns['judge_batch'] = Mock(return_value={
-            'urn:3': {'verdict': 'distinct', 'reason': 'Different capability.'},
-            'urn:1': {'verdict': 'equivalent', 'reason': 'Same capability.'},
-        })
-        result = self.ns['find_synonym']('term')
-        self.assertEqual(result['skill_uri'], 'urn:1')
-        self.assertFalse(result['search_exhaustive'])
-        self.ns['judge_batch'].assert_called_once_with('term', candidates)
-        self.assertEqual(len(result['candidates']), 2)
+    def test_normalization_preserves_technology_and_specialization(self):
+        normalize = self.ns['normalize_term']
+        self.assertEqual(normalize(' Working knowledge of JavaScript '), 'javascript')
+        self.assertEqual(normalize('Proficiency in object-oriented programming'), 'object oriented programming')
+        self.assertNotEqual(normalize('Java'), normalize('JavaScript'))
+        self.assertEqual(normalize('Knowledge of C++'), 'c++')
+        self.assertEqual(normalize('Knowledge of relational database design'), 'relational database design')
 
-    def response(self, judgments, finish='stop'):
-        response = Mock()
-        response.json.return_value = {'done': True, 'done_reason': finish,
-                                     'message': {'content': json.dumps({'judgments': judgments})}}
-        self.ns['requests'].post.return_value = response
+    def candidates(self, first, second):
+        return [{**self.skills[0], 'similarity': first},
+                {**self.skills[1], 'similarity': second}]
 
-    def test_model_payload_and_valid_response(self):
-        self.response([{'skill_uri': 'urn:0', 'verdict': 'equivalent', 'reason': 'Same capability.'}])
-        result = self.ns['judge_batch']('term', self.skills[:1])
-        self.assertEqual(result['urn:0']['verdict'], 'equivalent')
-        payload = self.ns['requests'].post.call_args.kwargs['json']
-        evidence = json.loads(payload['messages'][1]['content'])
-        self.assertEqual(set(evidence), {'term', 'existing_skills'})
-        self.assertEqual(payload['model'], 'qwen2.5:7b')
+    def test_both_strict_thresholds_required_and_new_iris_stable(self):
+        decide = self.ns['decide_match']
+        self.assertEqual(decide('Java', self.candidates(.9, .7), .8, .05)['status'], 'synonym')
+        for scores in [(.8, .6), (.9, .89), (.7, .2)]:
+            self.assertEqual(decide('Java', self.candidates(*scores), .8, .05)['status'], 'new_skill')
+        # Exactly equal margins must fail too (binary-exact numbers avoid float rounding).
+        self.assertEqual(decide('Java', self.candidates(.875, .75), .8, .125)['status'], 'new_skill')
+        one = decide('Knowledge of Java', self.candidates(.7, .6), .8, .05)
+        two = decide('Proficiency in Java', self.candidates(.7, .6), .8, .05)
+        self.assertEqual(one['skill_uri'], two['skill_uri'])
+        self.assertNotEqual(one['skill_uri'], decide('JavaScript', self.candidates(.7, .6), .8, .05)['skill_uri'])
+        with self.assertRaises(ValueError):
+            decide('Java', self.candidates(float('nan'), .6), .8, .05)
 
-    def test_invalid_missing_duplicate_and_truncated_judgments_stop(self):
-        valid = {'skill_uri': 'urn:0', 'verdict': 'distinct', 'reason': 'Different capability.'}
-        for judgments, finish in [([], 'stop'), ([valid, valid], 'stop'), ([valid], 'length'),
-                                  ([{**valid, 'skill_uri': 'urn:unknown'}], 'stop')]:
-            self.response(judgments, finish)
-            with self.assertRaises(ValueError): self.ns['judge_batch']('term', self.skills[:1])
-
-    def test_export_preserves_original_rdf_and_handles_empty_inputs(self):
-        kg = Namespace('urn:kg:')
+    def test_incorporation_preserves_input_and_records_both_outcomes(self):
+        kg = self.ns['KG']
         original = Graph()
         original.add((URIRef('urn:0'), RDF.type, kg.Skill))
         original.add((URIRef('urn:0'), RDFS.label, Literal('original', lang='en')))
         source = self.folder / 'esco.rdf'
         original.serialize(destination=source, format='xml')
-        source_bytes = source.read_bytes()
-        code = ''.join(self.notebook['cells'][-1]['source'])
-        for terms in [{'new label': [12]}, {}]:
-            namespace = {**self.ns, 'Graph': Graph, 'URIRef': URIRef, 'RDFS': RDFS, 'Literal': Literal,
-                         'ESCO_PATH': source, 'OUTPUT_DIR': self.folder, 'terms_by_post': terms,
-                         'smoke_results': {'new label': {'status': 'synonym', 'skill_uri': 'urn:0',
-                                                        'reason': 'Equivalent.', 'uncertain_comparisons': 0}}}
-            exec(code, namespace)
-            enriched = Graph().parse(self.folder / 'skills-and-occupations-job-posts.rdf')
-            self.assertTrue(set(original).issubset(set(enriched)))
-            self.assertEqual(len(enriched), len(original) + bool(terms))
-            self.assertEqual(source.read_bytes(), source_bytes)
-            self.assertEqual(len(json.loads((self.folder / 'job-post-skill-decisions.json').read_text())), len(terms))
+        before = source.read_bytes()
+        self.ns['retrieve_candidates'] = Mock(side_effect=[self.candidates(.9, .7), self.candidates(.7, .6)])
+        enriched, decisions = self.ns['incorporate_terms'](
+            source, {'Proficiency in Java': [12, 31], 'New capability': [42]},
+            self.skills, Mock(), Mock(), Mock(), .8, .05)
+        self.assertTrue(set(original).issubset(set(enriched)))
+        self.assertEqual([d['status'] for d in decisions], ['synonym', 'new_skill'])
+        self.assertEqual(decisions[0]['post_ids'], [12, 31])
+        self.assertEqual(decisions[0]['term'], 'Proficiency in Java')
+        self.assertIn((URIRef('urn:0'), RDFS.label, Literal('Proficiency in Java', lang='en')), enriched)
+        uri = URIRef(decisions[1]['skill_uri'])
+        self.assertIn((uri, RDF.type, kg.Skill), enriched)
+        self.assertIn((uri, RDFS.label, Literal('New capability', lang='en')), enriched)
+        self.assertEqual(source.read_bytes(), before)
+        empty_graph, empty_decisions = self.ns['incorporate_terms'](
+            source, {}, self.skills, Mock(), Mock(), Mock(), .8, .05)
+        self.assertEqual(set(empty_graph), set(original))
+        self.assertEqual(empty_decisions, [])
+        # Exercise the actual export cell, including empty exports and RDF reload.
+        self.ns['incorporate_terms'] = Mock(return_value=(enriched, decisions))
+        namespace = {**self.ns, 'ESCO_PATH': source, 'OUTPUT_DIR': self.folder,
+                     'terms_by_post': {}, 'esco_skills': self.skills, 'encoder': Mock(),
+                     'esco_embeddings': Mock(), 'embedding_owners': Mock(),
+                     'SIMILARITY_THRESHOLD': .8, 'MARGIN_THRESHOLD': .05, 'TOP_K': 3}
+        exec(''.join(self.notebook['cells'][-1]['source']), namespace)
+        loaded = Graph().parse(self.folder / 'skills-and-occupations-job-posts.rdf')
+        self.assertEqual(set(loaded), set(enriched))
+        saved = json.loads((self.folder / 'job-post-skill-decisions.json').read_text())
+        self.assertEqual(saved, decisions)
+        new = json.loads((self.folder / 'job-post-new-skills.json').read_text())
+        self.assertEqual(new, [decisions[1]])
 
 
 if __name__ == '__main__':
